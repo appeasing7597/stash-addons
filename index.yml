@@ -6,7 +6,7 @@
   name: Renamer
   metadata:
     description: "Renames and moves scene files from a template when you save a scene. Files are moved through Stash, so disk and database always match. Nothing changes until you turn on \"Apply changes\"."
-  version: 0.2.0
-  date: 2026-12-15 11:11:38
-  path: https://github.com/appeasing7597/stash-addons/releases/download/renamer-v0.2.0/renamer-0.2.0.zip
-  sha256: 1518087c161b77a9cd3bb31ba6e0d49e71516bf6856309ab7fa64937f3379810
+  version: 0.2.1
+  date: 2026-12-15 11:37:54
+  path: https://github.com/appeasing7597/stash-addons/releases/download/renamer-v0.2.1/renamer-0.2.1.zip
+  sha256: a8080f7be56ece96b94d82454f60b8ef4d51c39ddd75bc074ea0359ada9e1a07

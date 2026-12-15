@@ -159,9 +159,10 @@ class NameTest(unittest.TestCase):
 
     def test_too_many_performers_count_as_empty(self):
         many = [{"name": n} for n in "ABCD"]
-        self.assertEqual(renamer.scene_fields(scene(performers=many), video("/lib/a.mp4"), SETTINGS)["performer"], "")
-        unlimited = renamer.read_settings({"performerLimit": 0})
-        self.assertEqual(renamer.scene_fields(scene(performers=many), video("/lib/a.mp4"), unlimited)["performer"], "A B C D")
+        self.assertEqual(renamer.scene_fields(scene(performers=many), video("/lib/a.mp4"), SETTINGS)["performer"], "A B C D",
+                         "no limit by default: Stash shows an unset number as 0")
+        limited = renamer.read_settings({"performerLimit": 3})
+        self.assertEqual(renamer.scene_fields(scene(performers=many), video("/lib/a.mp4"), limited)["performer"], "")
 
     def test_fallback_and_skip(self):
         stem, why, remark = renamer.choose_stem(fields(title="Only Title"), SETTINGS)
@@ -336,7 +337,7 @@ class RunTest(unittest.TestCase):
 
     def test_folder_with_other_files_stays(self):
         touch(os.path.join(self.lib, "Release", "Sample", "sample.mkv"))
-        _, log = run_plugin(self.stash(applyChanges=True, targetFolder=self.lib), self.hook())
+        _, log = run_plugin(self.stash(applyChanges=True, targetFolder=self.lib, leftoverLimit=10), self.hook())
         self.assertTrue(os.path.exists(os.path.join(self.lib, "Release", "Sample", "sample.mkv")))
         self.assertIn("Sample/sample.mkv is not a leftover", log)
 
@@ -421,7 +422,7 @@ class CleanupTest(unittest.TestCase):
             touch(path)
 
     def run_hook(self, images=None, galleries=(), scenes=(), **settings):
-        settings = {"applyChanges": True, "targetFolder": self.lib, **settings}
+        settings = {"applyChanges": True, "targetFolder": self.lib, "leftoverLimit": 10, **settings}
         images = [image("50", self.cover)] if images is None else images
         stash = FakeStash(self.lib, [scene("7", [video(self.old)]), *scenes], settings, images, galleries)
         result, log = run_plugin(stash, {"hookContext": {"id": 7, "type": "Scene.Update.Post"}})
@@ -438,6 +439,11 @@ class CleanupTest(unittest.TestCase):
         stash, _, log = self.run_hook(applyChanges=False)
         self.assertIn("[dry run] Would remove folder " + self.release + " with 3 leftover file(s)", log)
         self.assertEqual((stash.moves, stash.destroyed), ([], []))
+        self.assertTrue(os.path.exists(self.cover))
+
+    def test_by_default_only_empty_folders_go(self):
+        _, _, log = self.run_hook(leftoverLimit=0)
+        self.assertIn("3 files left (limit 0)", log)
         self.assertTrue(os.path.exists(self.cover))
 
     def test_limit(self):

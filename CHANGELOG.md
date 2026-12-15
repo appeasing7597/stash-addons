@@ -2,6 +2,14 @@
 
 Each plugin is released on its own, tagged `<id>-v<version>`.
 
+## renamer 0.2.1
+
+- Fix: *Performer limit* and *Leftover files limit* default to 0, which is
+  what Stash shows for an unset number. Before, the plugin used 3 and 10
+  while the settings page showed 0. Now 0 means no performer limit and
+  only empty folders are removed; set *Leftover files limit* (e.g. 10) to
+  remove folders with leftovers.
+
 ## renamer 0.2.0
 
 - *Target folder* empty (the default) now moves each file to the root of

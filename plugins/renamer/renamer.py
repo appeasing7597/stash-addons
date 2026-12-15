@@ -26,11 +26,11 @@ DEFAULTS = {
     "filenameTemplate": "$studio - $date - $performer - $title",
     "fallbackTemplate": "$title",
     "targetFolder": "",
-    "performerLimit": 3,
+    "performerLimit": 0,
     "removeCharacters": ",#",
     "associatedExtensions": "srt,vtt,funscript",
     "leftoverPatterns": "*.jpg,*.jpeg,*.png,*.webp,*.gif,*.nfo,*.txt,*.sfv,*.md5,*.url",
-    "leftoverLimit": 10,
+    "leftoverLimit": 0,
 }
 # A fallback template of "-" turns the fallback off.
 NO_FALLBACK = "-"

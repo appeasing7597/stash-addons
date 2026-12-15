@@ -30,7 +30,7 @@ Renames and moves scene files from a template when you save a scene.
   one is set (it must be inside a Stash library). A single `-` keeps each
   file in its folder.
 - A folder a scene was moved out of is removed when only leftovers are in
-  it: at most *Leftover files limit* (10) files, all matching *Leftover
+  it: at most *Leftover files limit* files (0 by default, so only empty folders; 10 is a good value), all matching *Leftover
   patterns* (pictures, nfo, txt, sfv, md5, url). It stays when Stash has a
   scene or gallery in it, or an image someone has worked on. Images Stash
   made from leftovers during a scan are deleted through Stash.

@@ -1,6 +1,6 @@
 name: Renamer
 description: Renames and moves scene files from a template when you save a scene. Files are moved through Stash, so disk and database always match. Nothing changes until you turn on "Apply changes".
-version: 0.2.0
+version: 0.2.1
 url: https://github.com/appeasing7597/stash-addons
 exec:
   - python
@@ -31,7 +31,7 @@ settings:
     type: STRING
   leftoverLimit:
     displayName: Leftover files limit
-    description: A folder a scene was moved out of is removed when at most this many files are left in it and all of them match the leftover patterns. Default 10, 0 removes only empty folders.
+    description: A folder a scene was moved out of is removed when at most this many files are left in it and all of them match the leftover patterns. 0 (the default, as Stash shows an unset number) removes only empty folders; 10 is a good value.
     type: NUMBER
   leftoverPatterns:
     displayName: Leftover patterns
@@ -47,7 +47,7 @@ settings:
     type: BOOLEAN
   performerLimit:
     displayName: Performer limit
-    description: With more performers than this, $performer counts as empty. Default 3, 0 for no limit.
+    description: With more performers than this, $performer counts as empty. 0 (the default, as Stash shows an unset number) means no limit.
     type: NUMBER
   removeCharacters:
     displayName: Remove characters
