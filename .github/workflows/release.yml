@@ -1,0 +1,66 @@
+# Push a tag <plugin>-v<version> → tests (unit and end-to-end) → the plugin's
+# zip is rebuilt, checked against index.yml and published as a GitHub release,
+# which is where index.yml points Stash.
+name: Release
+
+on:
+  push:
+    tags: ["*-v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      plugin: ${{ steps.tag.outputs.plugin }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches a plugin and its version
+        id: tag
+        run: |
+          plugin="${GITHUB_REF_NAME%-v*}"
+          version="${GITHUB_REF_NAME##*-v}"
+          manifest="plugins/$plugin/$plugin.yml"
+          if [ ! -f "$manifest" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME names no plugin ($manifest missing)"
+            exit 1
+          fi
+          actual=$(sed -n 's/^version:[[:space:]]*//p' "$manifest")
+          if [ "$actual" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match $plugin's version $actual"
+            exit 1
+          fi
+          echo "plugin=$plugin" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Unit and consistency tests
+        run: python3 -m unittest -v
+      - name: index.yml matches the packages
+        run: python3 scripts/build.py --check
+
+  e2e:
+    needs: test
+    uses: ./.github/workflows/e2e.yml
+
+  publish:
+    needs: [test, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and check the packages
+        run: python3 scripts/build.py --check
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN: ${{ needs.test.outputs.plugin }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          awk -v p="$PLUGIN" -v v="$VERSION" '/^## /{s = ($2 == p && $3 == v); next} s' CHANGELOG.md > notes.md
+          title=$(sed -n 's/^name:[[:space:]]*//p' "plugins/$PLUGIN/$PLUGIN.yml")
+          gh release create "$GITHUB_REF_NAME" "dist/$PLUGIN-$VERSION.zip" \
+            --title "$title $VERSION" --notes-file notes.md --verify-tag

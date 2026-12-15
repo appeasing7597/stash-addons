@@ -1,0 +1,26 @@
+# Every push and pull request: unit and consistency tests, then
+# the end-to-end test against real Stash builds.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unit and consistency tests
+        run: python3 -m unittest -v
+      - name: index.yml matches the packages
+        run: python3 scripts/build.py --check
+
+  e2e:
+    needs: test
+    uses: ./.github/workflows/e2e.yml

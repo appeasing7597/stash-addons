@@ -39,7 +39,16 @@ Standard library only, Python 3.
 ```sh
 python3 -m unittest                                   # unit tests
 STASH_BIN=/path/to/stash-linux python3 tests/e2e/run.py   # against a real Stash, needs ffmpeg
+python3 scripts/build.py                              # build the plugin zips into dist/
+python3 scripts/build.py --write-index                # update index.yml after a change
+python3 scripts/build.py --check                      # index.yml matches the packages
 ```
+
+Releasing a plugin: bump `version` in `plugins/<id>/<id>.yml`, add a
+`## <id> <version>` entry to [CHANGELOG.md](CHANGELOG.md), run
+`--write-index` and commit. Pushing the tag `<id>-v<version>` runs the tests
+and publishes `<id>-<version>.zip` as a GitHub release, which is where
+`index.yml` points Stash.
 
 ## License
 

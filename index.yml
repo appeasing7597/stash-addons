@@ -1,0 +1,12 @@
+# Stash plugin source for stash-addons. Add this file's raw URL under
+# Settings → Plugins → Available Plugins → Add Source in Stash:
+# https://raw.githubusercontent.com/appeasing7597/stash-addons/main/index.yml
+# Written by `python3 scripts/build.py --write-index`; don't edit by hand.
+- id: renamer
+  name: Renamer
+  metadata:
+    description: "Renames and moves scene files from a template when you save a scene. Files are moved through Stash, so disk and database always match. Nothing changes until you turn on \"Apply changes\"."
+  version: 0.1.0
+  date: 2026-12-15 10:48:14
+  path: https://github.com/appeasing7597/stash-addons/releases/download/renamer-v0.1.0/renamer-0.1.0.zip
+  sha256: c63495d40275bc67b9e81250b7e592ee8b02c7b961f4497c4588c6f63fb5eeb3

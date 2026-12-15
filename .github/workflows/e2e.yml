@@ -1,0 +1,37 @@
+# The end-to-end test (tests/e2e/run.py) against real Stash builds: the oldest
+# supported release, the latest release and the newest development build.
+# Called by CI and by Release.
+name: End-to-end
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stash:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        stash: [v0.31.1, v0.32.1, latest_develop]
+    name: Stash ${{ matrix.stash }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+      - name: Download Stash ${{ matrix.stash }}
+        run: |
+          curl -fsSL -o stash-linux "https://github.com/stashapp/stash/releases/download/${{ matrix.stash }}/stash-linux"
+          chmod +x stash-linux
+          ./stash-linux --version
+      - name: End-to-end test
+        env:
+          STASH_BIN: ./stash-linux
+          KEEP: "1"
+        run: python3 tests/e2e/run.py
+      - name: Stash log
+        if: failure()
+        run: tail -n 200 /tmp/renamer-e2e-*/stash.log || true

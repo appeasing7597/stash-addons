@@ -10,6 +10,7 @@ taken names, scenes with two files, associated files, folder removal, and a
 rescan that finds nothing missing. KEEP=1 keeps the temporary folder.
 """
 
+import http.server
 import json
 import os
 import shutil
@@ -17,11 +18,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PLUGIN_SRC = os.path.join(ROOT, "plugins", "renamer")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import build  # noqa: E402
+
 results = []
 
 
@@ -117,6 +121,53 @@ def start_stash(binary, folder, port):
     return process, stash
 
 
+def serve_source(port):
+    """The plugin source as a user gets it: index.yml as build.py writes it, but
+    pointing at this server's copies of the zips."""
+    packages = [build.build(p) for p in build.plugins()]
+    index = build.render_index(packages, {p["id"]: build.stash_time(build.datetime.now(build.timezone.utc)) for p in packages})
+    files = {"/index.yml": index.encode()}
+    for package in packages:
+        index = index.replace(build.release_url(package), f"http://127.0.0.1:{port}/{build.package_name(package)}")
+        files[f"/{build.package_name(package)}"] = package["data"]
+    files["/index.yml"] = index.encode()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_HEAD(self, send_body=False):  # noqa: N802 - http.server's name
+            body = files.get(self.path)
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Length", str(len(body or b"")))
+            self.end_headers()
+            if send_body:
+                self.wfile.write(body or b"")
+
+        def do_GET(self):  # noqa: N802
+            self.do_HEAD(send_body=True)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{port}/index.yml", {p["id"]: p for p in packages}
+
+
+def install(stash, source, package):
+    stash("mutation($input: ConfigGeneralInput!) { configureGeneral(input: $input) { pluginPackageSources { url } } }",
+          {"input": {"pluginPackageSources": [{"name": "stash-addons (test)", "url": source, "local_path": "stash-addons-test"}]}})
+    listed = stash("query($s: String!) { availablePackages(type: Plugin, source: $s) { package_id version } }", {"s": source})["availablePackages"]
+    check("the plugin source lists the Renamer with its version",
+          {"package_id": "renamer", "version": package["version"]} in listed, listed)
+    job = stash("mutation($p: [PackageSpecInput!]!) { installPackages(type: Plugin, packages: $p) }",
+                {"p": [{"id": "renamer", "sourceURL": source}]})["installPackages"]
+    stash.job(job)
+    stash("mutation { reloadPlugins }")
+    installed = stash("{ installedPackages(type: Plugin) { package_id version } }")["installedPackages"]
+    failed = [m for m in stash.logs() if "Error installing package" in m]
+    check("Stash installs the package (SHA-256 accepted)",
+          {"package_id": "renamer", "version": package["version"]} in installed and not failed, failed or installed)
+
+
 def create(stash, kind, name):
     return stash(f"mutation($n: String!) {{ {kind}Create(input: {{ name: $n }}) {{ id }} }}", {"n": name})[f"{kind}Create"]["id"]
 
@@ -165,11 +216,12 @@ def main():
         stash("mutation($input: ImageUpdateInput!) { imageUpdate(input: $input) { id } }",
               {"input": {"id": image_ids["Release.F/rated.jpg"], "rating100": 60}})
 
-        shutil.copytree(PLUGIN_SRC, os.path.join(folder, "plugins", "renamer"), ignore=shutil.ignore_patterns("__pycache__"))
-        stash("mutation { reloadPlugins }")
-        plugins = stash("{ plugins { id enabled tasks { name } hooks { name } } }")["plugins"]
+        server, source, packages = serve_source(free_port())
+        install(stash, source, packages["renamer"])
+        server.shutdown()
+        plugins = stash("{ plugins { id enabled version tasks { name } hooks { name } } }")["plugins"]
         plugin = next((p for p in plugins if p["id"] == "renamer"), None)
-        check("the plugin loads with its tasks and hook", plugin and plugin["enabled"]
+        check("the plugin loads with its tasks and hook", plugin and plugin["enabled"] and plugin["version"] == packages["renamer"]["version"]
               and [t["name"] for t in plugin["tasks"]] == ["Preview renames", "Rename all scenes"] and plugin["hooks"], plugins)
 
         acme, net = create(stash, "studio", "Acme"), create(stash, "studio", "Net")
