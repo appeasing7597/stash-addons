@@ -34,6 +34,7 @@ DEFAULTS = {
 }
 # A fallback template of "-" turns the fallback off.
 NO_FALLBACK = "-"
+KEEP_FOLDER = "-"
 
 FIELDS = (
     "title", "studio", "parent_studio", "studio_family", "studio_code",
@@ -189,7 +190,8 @@ def read_settings(raw):
         "move_incomplete": raw.get("moveIncomplete") is True,
         "template": text("filenameTemplate"),
         "fallback": "" if text("fallbackTemplate") == NO_FALLBACK else text("fallbackTemplate"),
-        "target": os.path.normpath(target) if target else "",
+        "keep_folder": target == KEEP_FOLDER,
+        "target": os.path.normpath(target) if target and target != KEEP_FOLDER else "",
         "performer_limit": number("performerLimit"),
         "remove": remove if isinstance(remove, str) and remove else DEFAULTS["removeCharacters"],
         "associated": [e.strip().lstrip(".").lower()
@@ -320,6 +322,20 @@ def within(path, roots):
     return any(path == root or path.startswith(root.rstrip(os.sep) + os.sep) for root in roots)
 
 
+def library_of(path, libraries):
+    """The innermost library the path is in, or None."""
+    inside = [root for root in libraries if within(path, [root])]
+    return max(inside, key=len) if inside else None
+
+
+def target_folder(old, settings, libraries):
+    """Where a file goes: the target folder, its own folder ("-"), or by default
+    the root of the library it is in."""
+    if settings["keep_folder"]:
+        return os.path.dirname(old)
+    return settings["target"] or library_of(old, libraries)
+
+
 def same_file(a, b):
     try:
         return os.path.samefile(a, b)
@@ -338,16 +354,16 @@ def plan_scene(scene, settings, libraries, claimed):
         if video.get("zip_file"):
             notes.append(("i", f"{old}: inside a zip file, left alone"))
             continue
-        folder = settings["target"] or os.path.dirname(old)
-        if not within(folder, libraries):
-            notes.append(("w", f"{old}: {folder} is not inside a Stash library"))
+        folder = target_folder(old, settings, libraries)
+        if not folder or not within(folder, libraries):
+            notes.append(("w", f"{old}: {folder or 'the file'} is not inside a Stash library"))
             continue
         stem, why_not, remark = choose_stem(scene_fields(scene, video, settings), settings)
         if stem == "":
             why_not = "the template gives an empty name"
         first = min(index, len(SUFFIXES) - 1)
         if not stem:
-            if not (settings["move_incomplete"] and settings["target"]):
+            if not (settings["move_incomplete"] and not settings["keep_folder"]):
                 notes.append(("w", f"{old}: not renamed, {why_not}"))
                 continue
             stem, first = split_extension(video["basename"])[0], 0

@@ -186,7 +186,7 @@ class PlanTest(unittest.TestCase):
     def test_rename_in_place(self):
         old = os.path.join(self.lib, "Release", "abc.mp4")
         touch(old)
-        moves, _ = self.plan(scene(files=[video(old)]))
+        moves, _ = self.plan(scene(files=[video(old)]), targetFolder="-")
         self.assertEqual(moves[0]["new"], os.path.join(self.lib, "Release", "Acme - 2024-05-06 - Jane Doe Mary Major - Hot Day.mp4"))
 
     def test_move_to_target_folder(self):
@@ -194,6 +194,27 @@ class PlanTest(unittest.TestCase):
         touch(old)
         moves, _ = self.plan(scene(files=[video(old)]), targetFolder=self.lib)
         self.assertEqual(os.path.dirname(moves[0]["new"]), self.lib)
+
+    def test_default_target_is_the_library_root(self):
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        nested = os.path.join(self.lib, "Nested")
+        a = os.path.join(self.lib, "Release", "abc.mp4")
+        b = os.path.join(other.name, "Pack", "Release", "def.mp4")
+        c = os.path.join(nested, "Release", "ghi.mp4")
+        for path in (a, b, c):
+            touch(path)
+        libraries = [self.lib, other.name, nested]
+        claimed = set()
+        new = [renamer.plan_scene(scene(str(i), [video(path, str(10 + i))]), renamer.read_settings({}), libraries, claimed)[0][0]["new"]
+               for i, path in enumerate((a, b, c))]
+        self.assertEqual([os.path.dirname(n) for n in new], [self.lib, other.name, nested],
+                         "each file goes to the root of its own (innermost) library")
+
+    def test_file_outside_every_library_is_left_alone(self):
+        moves, notes = renamer.plan_scene(scene(files=[video("/elsewhere/abc.mp4")]), renamer.read_settings({}), [self.lib], set())
+        self.assertEqual(moves, [])
+        self.assertIn("not inside a Stash library", notes[0][1])
 
     def test_unchanged_name_is_no_move(self):
         old = os.path.join(self.lib, "Acme - 2024-05-06 - Jane Doe Mary Major - Hot Day.mp4")
@@ -234,7 +255,7 @@ class PlanTest(unittest.TestCase):
         moves, notes = self.plan(incomplete, targetFolder=self.lib, moveIncomplete=True)
         self.assertEqual(moves[0]["new"], os.path.join(self.lib, "raw-name.mp4"))
         self.assertIn("moved with its name", notes[0][1])
-        self.assertEqual(self.plan(incomplete, moveIncomplete=True)[0], [], "no target folder, nothing to do")
+        self.assertEqual(self.plan(incomplete, targetFolder="-", moveIncomplete=True)[0], [], "kept in its folder")
         touch(os.path.join(self.lib, "raw-name.mp4"))
         self.assertTrue(self.plan(incomplete, targetFolder=self.lib, moveIncomplete=True)[0][0]["new"].endswith("raw-name_1.mp4"))
 

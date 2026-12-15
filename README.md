@@ -26,7 +26,9 @@ Renames and moves scene files from a template when you save a scene.
 - Default template `$studio - $date - $performer - $title`. When a field is
   empty, the fallback template (`$title`) is used; when that is empty too,
   the file is left alone. Fields in `{braces}` are optional.
-- *Target folder* moves files there (it must be inside a Stash library).
+- Files move to the root of their Stash library, or to *Target folder* when
+  one is set (it must be inside a Stash library). A single `-` keeps each
+  file in its folder.
 - A folder a scene was moved out of is removed when only leftovers are in
   it: at most *Leftover files limit* (10) files, all matching *Leftover
   patterns* (pictures, nfo, txt, sfv, md5, url). It stays when Stash has a
@@ -37,7 +39,7 @@ Renames and moves scene files from a template when you save a scene.
 - An outer folder (a pack of releases) goes too once only leftovers are
   left in it.
 - *Move incomplete scenes too*: files whose templates can't be filled move to
-  the target folder anyway, keeping their name. *Rename all scenes* then
+  the target folder (or library root) anyway, keeping their name. *Rename all scenes* then
   empties every release folder.
 
 Tasks: **Preview renames** (never writes) and **Rename all scenes**.

@@ -2,6 +2,13 @@
 
 Each plugin is released on its own, tagged `<id>-v<version>`.
 
+## renamer 0.2.0
+
+- *Target folder* empty (the default) now moves each file to the root of
+  its Stash library; a single `-` keeps each file in its folder (the old
+  default).
+- *Move incomplete scenes too* works without a target folder set.
+
 ## renamer 0.1.0
 
 First release: a rewrite of renamerOnUpdate.

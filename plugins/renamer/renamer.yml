@@ -1,6 +1,6 @@
 name: Renamer
 description: Renames and moves scene files from a template when you save a scene. Files are moved through Stash, so disk and database always match. Nothing changes until you turn on "Apply changes".
-version: 0.1.0
+version: 0.2.0
 url: https://github.com/appeasing7597/stash-addons
 exec:
   - python
@@ -39,7 +39,7 @@ settings:
     type: STRING
   moveIncomplete:
     displayName: Move incomplete scenes too
-    description: With a target folder set, files whose templates can't be filled are moved there anyway, keeping their name. "Rename all scenes" then empties every folder.
+    description: Files whose templates can't be filled are moved to the target folder (or library root) anyway, keeping their name. "Rename all scenes" then empties every folder.
     type: BOOLEAN
   onlyOrganized:
     displayName: Only organized scenes
@@ -55,7 +55,7 @@ settings:
     type: STRING
   targetFolder:
     displayName: Target folder
-    description: Move files into this folder, which must be inside a Stash library. Empty keeps each file in its folder.
+    description: Move files into this folder, which must be inside a Stash library. Empty (the default) moves each file to the root of its library, a single - keeps each file in its folder.
     type: STRING
 
 hooks:

@@ -234,7 +234,7 @@ def main():
         e, f, g = by_file["Release.E/e.mp4"]["id"], by_file["Release.F/f.mp4"]["id"], by_file["Pack/Release.G/g.mp4"]["id"]
         stash("mutation($input: SceneMergeInput!) { sceneMerge(input: $input) { id } }",
               {"input": {"source": [by_file["Multi/m2.mp4"]["id"]], "destination": multi}})
-        stash.settings({"targetFolder": media})
+        stash.settings({})
 
         # 1. Dry run by default: saving a scene and the preview change nothing.
         before = sorted(os.path.relpath(os.path.join(d, n), media) for d, _, files in os.walk(media) for n in files)
@@ -252,7 +252,7 @@ def main():
         check("nothing on disk changed in the dry run", before == after, after)
 
         # 2. Apply on: saving renames and moves.
-        stash.settings({"targetFolder": media, "applyChanges": True})
+        stash.settings({"applyChanges": True})
         update_scene(stash, a, rating100=80)
         moved = wait_for("scene A to move", lambda: stash.scene(a)["files"][0]["path"] == f"{media}/{name}.mp4", 20)
         check("on save: Stash's path is the new one", moved)
@@ -290,7 +290,7 @@ def main():
               and any("has been worked on" in m for m in stash.logs()))
 
         # 4. Move incomplete scenes too: every folder empties.
-        stash.settings({"targetFolder": media, "applyChanges": True, "moveIncomplete": True})
+        stash.settings({"applyChanges": True, "moveIncomplete": True})
         check("with moveIncomplete, the task finishes", stash.task("Rename all scenes")["status"] == "FINISHED")
         check("a scene without title moves with its name", stash.scene(c)["files"][0]["path"] == f"{media}/c.mp4"
               and not os.path.exists(f"{media}/Release.C"))
