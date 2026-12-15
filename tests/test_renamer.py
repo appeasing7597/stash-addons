@@ -49,13 +49,30 @@ def touch(path):
 class FakeStash:
     """Answers the plugin's queries; moveFiles renames on disk like Stash does."""
 
-    def __init__(self, library, scenes, plugin_settings=None):
+    def __init__(self, library, scenes, plugin_settings=None, images=(), galleries=()):
         self.library = library
         self.scenes = {s["id"]: s for s in scenes}
         self.plugin_settings = plugin_settings or {}
+        self.images = list(images)
+        self.galleries = list(galleries)
         self.moves = []
+        self.destroyed = []
 
     def __call__(self, query, variables=None):
+        if "findImages" in query:
+            value = variables["path"]["value"]
+            return {"findScenes": {"scenes": [s for s in self.scenes.values() if any(value in f["path"] for f in s["files"])]},
+                    "findGalleries": {"galleries": [g for g in self.galleries if value in g["folder"]["path"] + "/"]},
+                    "findImages": {"images": [i for i in self.images if any(value in f["path"] for f in i["visual_files"])]}}
+        if "imagesDestroy" in query:
+            data = variables["input"]
+            self.destroyed.extend(data["ids"])
+            assert data["delete_file"] is True
+            for image in self.images:
+                if image["id"] in data["ids"]:
+                    for f in image["visual_files"]:
+                        os.remove(f["path"])
+            return {"imagesDestroy": True}
         if "configuration" in query:
             return {"configuration": {"general": {"stashes": [{"path": self.library}]},
                                       "plugins": {"renamer": self.plugin_settings}}}
@@ -284,10 +301,11 @@ class RunTest(unittest.TestCase):
         self.assertTrue(os.path.exists(self.new[:-4] + ".en.srt"))
         self.assertFalse(os.path.exists(os.path.join(self.lib, "Release")))
 
-    def test_folder_with_leftovers_stays(self):
-        touch(os.path.join(self.lib, "Release", "cover.jpg"))
-        run_plugin(self.stash(applyChanges=True, targetFolder=self.lib), self.hook())
-        self.assertTrue(os.path.exists(os.path.join(self.lib, "Release", "cover.jpg")))
+    def test_folder_with_other_files_stays(self):
+        touch(os.path.join(self.lib, "Release", "Sample", "sample.mkv"))
+        _, log = run_plugin(self.stash(applyChanges=True, targetFolder=self.lib), self.hook())
+        self.assertTrue(os.path.exists(os.path.join(self.lib, "Release", "Sample", "sample.mkv")))
+        self.assertIn("Sample/sample.mkv is not a leftover", log)
 
     def test_library_root_is_never_removed(self):
         root_file = os.path.join(self.lib, "abc.mp4")
@@ -348,6 +366,75 @@ class RunTest(unittest.TestCase):
         opener.open.return_value = response
         with self.assertRaisesRegex(RuntimeError, "boom"):
             renamer.graphql("http://x/graphql", {}, "query { x }", None, 1, opener)
+
+
+def image(image_id, path, **values):
+    data = {"id": image_id, "title": None, "rating100": None, "organized": False, "o_counter": 0,
+            "tags": [], "performers": [], "galleries": [], "visual_files": [{"path": path}]}
+    data.update(values)
+    return data
+
+
+class CleanupTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = self.tmp.name
+        self.addCleanup(self.tmp.cleanup)
+        self.release = os.path.join(self.lib, "Release")
+        self.old = os.path.join(self.release, "abc.mp4")
+        self.cover = os.path.join(self.release, "cover.jpg")
+        for path in (self.old, self.cover, os.path.join(self.release, "info.NFO"),
+                     os.path.join(self.release, "Screens", "s1.png")):
+            touch(path)
+
+    def run_hook(self, images=None, galleries=(), scenes=(), **settings):
+        settings = {"applyChanges": True, "targetFolder": self.lib, **settings}
+        images = [image("50", self.cover)] if images is None else images
+        stash = FakeStash(self.lib, [scene("7", [video(self.old)]), *scenes], settings, images, galleries)
+        result, log = run_plugin(stash, {"hookContext": {"id": 7, "type": "Scene.Update.Post"}})
+        return stash, result, log
+
+    def test_leftovers_go_with_the_folder(self):
+        stash, result, log = self.run_hook()
+        self.assertFalse(os.path.exists(self.release))
+        self.assertEqual(stash.destroyed, ["50"])
+        self.assertIn("Removed folder", log)
+        self.assertNotIn("error", result)
+
+    def test_dry_run_only_tells(self):
+        stash, _, log = self.run_hook(applyChanges=False)
+        self.assertIn("[dry run] Would remove folder " + self.release + " with 3 leftover file(s)", log)
+        self.assertEqual((stash.moves, stash.destroyed), ([], []))
+        self.assertTrue(os.path.exists(self.cover))
+
+    def test_limit(self):
+        _, _, log = self.run_hook(leftoverLimit=2)
+        self.assertIn("3 files left (limit 2)", log)
+        self.assertTrue(os.path.exists(self.cover))
+
+    def test_patterns_are_a_setting(self):
+        _, _, log = self.run_hook(leftoverPatterns="*.jpg,*.png")
+        self.assertIn("info.NFO is not a leftover", log)
+
+    def test_stash_scene_without_file_keeps_the_folder(self):
+        ghost = scene("8", [video(os.path.join(self.release, "missing.mp4"), "11")])
+        _, _, log = self.run_hook(scenes=[ghost])
+        self.assertIn("Stash still has scene 8", log)
+        self.assertTrue(os.path.exists(self.cover))
+
+    def test_worked_on_image_keeps_the_folder(self):
+        stash, _, log = self.run_hook(images=[image("50", self.cover, rating100=60)])
+        self.assertIn("image 50 in it has been worked on", log)
+        self.assertEqual(stash.destroyed, [])
+
+    def test_gallery_keeps_the_folder(self):
+        _, _, log = self.run_hook(galleries=[{"id": "3", "folder": {"path": self.release}, "files": []}])
+        self.assertIn("gallery 3", log)
+        self.assertTrue(os.path.exists(self.cover))
+
+    def test_target_inside_the_folder_keeps_it(self):
+        _, _, log = self.run_hook(targetFolder=os.path.join(self.release, "Sorted"))
+        self.assertIn("the target folder is in it", log)
 
 
 if __name__ == "__main__":

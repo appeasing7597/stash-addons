@@ -13,6 +13,7 @@ which refuses to run in a dry run.
 Standard library only.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -28,6 +29,8 @@ DEFAULTS = {
     "performerLimit": 3,
     "removeCharacters": ",#",
     "associatedExtensions": "srt,vtt,funscript",
+    "leftoverPatterns": "*.jpg,*.jpeg,*.png,*.webp,*.gif,*.nfo,*.txt,*.sfv,*.md5,*.url",
+    "leftoverLimit": 10,
 }
 # A fallback template of "-" turns the fallback off.
 NO_FALLBACK = "-"
@@ -64,6 +67,22 @@ FIND_SCENE = "query($id: ID!) { findScene(id: $id) { %s } }" % SCENE_FIELDS
 FIND_SCENES = ("query($filter: FindFilterType) { findScenes(filter: $filter) "
                "{ count scenes { %s } } }" % SCENE_FIELDS)
 MOVE_FILES = "mutation($input: MoveFilesInput!) { moveFiles(input: $input) }"
+DESTROY_IMAGES = "mutation($input: ImagesDestroyInput!) { imagesDestroy(input: $input) }"
+# What Stash has in a folder. The path filter matches anywhere in the path
+# (SQL LIKE), so results are narrowed down to the folder afterwards.
+IN_FOLDER = """query($path: StringCriterionInput!) {
+  findScenes(scene_filter: { path: $path }, filter: { per_page: -1 }) { scenes { id files { path } } }
+  findGalleries(gallery_filter: { path: $path }, filter: { per_page: -1 }) {
+    galleries { id folder { path } files { path } }
+  }
+  findImages(image_filter: { path: $path }, filter: { per_page: -1 }) {
+    images {
+      id title rating100 organized o_counter
+      tags { id } performers { id } galleries { id }
+      visual_files { ... on ImageFile { path } ... on VideoFile { path } }
+    }
+  }
+}"""
 
 
 class DryRunViolation(RuntimeError):
@@ -136,6 +155,17 @@ class Writer:
         self._guard(f"remove {folder}")
         os.rmdir(folder)
 
+    def remove(self, path):
+        self._guard(f"delete {path}")
+        os.remove(path)
+
+    def destroy_images(self, ids):
+        """Stash deletes the images' files (into its trash folder, if one is set) and records."""
+        self._guard(f"delete images {ids}")
+        self.stash(DESTROY_IMAGES, {"input": {
+            "ids": [str(i) for i in ids], "delete_file": True, "delete_generated": True, "destroy_file_entry": True,
+        }})
+
 
 # --- Settings ---------------------------------------------------------------
 
@@ -146,8 +176,10 @@ def read_settings(raw):
         value = raw.get(key)
         return value.strip() if isinstance(value, str) and value.strip() else DEFAULTS[key]
 
-    limit = raw.get("performerLimit")
-    limit = int(limit) if isinstance(limit, (int, float)) and limit >= 0 else DEFAULTS["performerLimit"]
+    def number(key):
+        value = raw.get(key)
+        return int(value) if isinstance(value, (int, float)) and value >= 0 else DEFAULTS[key]
+
     remove = raw.get("removeCharacters")
     target = text("targetFolder")
     return {
@@ -157,10 +189,12 @@ def read_settings(raw):
         "template": text("filenameTemplate"),
         "fallback": "" if text("fallbackTemplate") == NO_FALLBACK else text("fallbackTemplate"),
         "target": os.path.normpath(target) if target else "",
-        "performer_limit": limit,
+        "performer_limit": number("performerLimit"),
         "remove": remove if isinstance(remove, str) and remove else DEFAULTS["removeCharacters"],
         "associated": [e.strip().lstrip(".").lower()
                        for e in text("associatedExtensions").split(",") if e.strip()],
+        "leftovers": [p.strip().lower() for p in text("leftoverPatterns").split(",") if p.strip()],
+        "leftover_limit": number("leftoverLimit"),
     }
 
 
@@ -361,7 +395,7 @@ def associated_files(old, extensions):
     return found
 
 
-def apply_move(writer, move, settings, libraries):
+def apply_move(writer, move, settings):
     old_folder, old_base = os.path.split(move["old"])
     new_folder, new_base = os.path.split(move["new"])
     tails = associated_files(move["old"], settings["associated"])
@@ -373,20 +407,84 @@ def apply_move(writer, move, settings, libraries):
             writer.rename(source, target)
         except OSError as error:
             log("w", f"Could not move {source} to {target}: {error}")
-    if old_folder != new_folder:
-        remove_if_empty(writer, old_folder, libraries)
 
 
-def remove_if_empty(writer, folder, libraries):
-    if any(os.path.normpath(folder) == root for root in libraries):
-        return
-    try:
-        if os.listdir(folder):
-            return
-        writer.rmdir(folder)
-        log("i", f"Removed empty folder {folder}")
-    except OSError as error:
-        log("w", f"Could not remove {folder}: {error}")
+def moving_away(move, settings):
+    """The paths a move takes out of its folder: the video and its associated files."""
+    folder, base = os.path.split(move["old"])
+    stem = split_extension(base)[0]
+    return {move["old"]} | {os.path.join(folder, stem + tail) for tail in associated_files(move["old"], settings["associated"])}
+
+
+def under(path, folder):
+    return path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def is_leftover(name, patterns):
+    return any(fnmatch.fnmatchcase(name.lower(), pattern) for pattern in patterns)
+
+
+def untouched(image):
+    """An image Stash made from a leftover file during a scan, which nobody has worked on."""
+    return not (image.get("title") or image.get("rating100") or image.get("organized") or image.get("o_counter")
+                or image.get("tags") or image.get("performers") or image.get("galleries"))
+
+
+def folder_verdict(stash, folder, gone, settings, libraries):
+    """(None, image IDs to delete) if the folder may go, else (why it stays, []).
+    gone: paths that are leaving the folder (in a dry run they are still there)."""
+    folder = os.path.normpath(folder)
+    if folder in libraries or not within(folder, libraries):
+        return "it's a library folder", []
+    if settings["target"] and (folder == settings["target"] or under(settings["target"], folder)):
+        return "the target folder is in it", []
+    left = []
+    for parent, _, names in os.walk(folder):
+        left.extend(p for p in (os.path.join(parent, n) for n in names) if p not in gone)
+    if left and len(left) > settings["leftover_limit"]:
+        return f"{len(left)} files left (limit {settings['leftover_limit']})", []
+    others = [p for p in left if not is_leftover(os.path.basename(p), settings["leftovers"])]
+    if others:
+        return f"{os.path.relpath(others[0], folder)} is not a leftover", []
+    found = stash(IN_FOLDER, {"path": {"value": folder.rstrip(os.sep) + os.sep, "modifier": "INCLUDES"}})
+    for scene in found["findScenes"]["scenes"]:
+        if any(under(f["path"], folder) and f["path"] not in gone for f in scene["files"]):
+            return f"Stash still has scene {scene['id']} in it", []
+    for gallery in found["findGalleries"]["galleries"]:
+        paths = [f["path"] for f in gallery["files"]] + ([gallery["folder"]["path"]] if gallery.get("folder") else [])
+        if any(p == folder or under(p, folder) for p in paths):
+            return f"Stash has gallery {gallery['id']} in it", []
+    images = []
+    for image in found["findImages"]["images"]:
+        paths = [f["path"] for f in image["visual_files"] if f.get("path")]
+        if not any(under(p, folder) for p in paths):
+            continue
+        if not untouched(image) or not all(under(p, folder) for p in paths):
+            return f"Stash image {image['id']} in it has been worked on", []
+        images.append(image["id"])
+    return None, images
+
+
+def cleanup_folder(writer, folder, gone, settings, libraries):
+    """Removes a folder a move has left behind, if only leftovers are in it. Returns a log line or None."""
+    if not os.path.isdir(folder):
+        return None
+    why, images = folder_verdict(writer.stash, folder, gone, settings, libraries)
+    if why:
+        return f"Folder {folder} stays: {why}"
+    left = sum(len(names) for _, _, names in os.walk(folder)) - len([p for p in gone if under(p, folder)])
+    if writer.dry:
+        return f"[dry run] Would remove folder {folder}" + (f" with {left} leftover file(s)" if left else "")
+    if images:
+        writer.destroy_images(images)
+    for parent, dirs, names in os.walk(folder, topdown=False):
+        for name in names:
+            path = os.path.join(parent, name)
+            if not is_leftover(name, settings["leftovers"]):
+                raise RuntimeError(f"{path} appeared while cleaning up, stopped")
+            writer.remove(path)
+        writer.rmdir(parent)
+    return f"Removed folder {folder}" + (f" with {left} leftover file(s)" if left else "")
 
 
 # --- Runs -------------------------------------------------------------------
@@ -399,20 +497,38 @@ def process_scene(scene, run):
         log(level, f"Scene {scene['id']}: {text}")
         if level == "w":
             run["skipped"] += 1
+    writer, settings = run["writer"], run["settings"]
+    gone, left_behind = set(), []
     for move in moves:
-        if run["writer"].dry:
+        if writer.dry:
             log("i", f"[dry run] Scene {scene['id']}: {move['old']} → {move['new']}")
             run["planned"] += 1
-            continue
+        else:
+            try:
+                apply_move(writer, move, settings)
+                log("i", f"Scene {scene['id']}: {move['old']} → {move['new']}")
+                run["moved"] += 1
+            except DryRunViolation:
+                raise
+            except Exception as error:  # noqa: BLE001 - reported, the other files go on
+                log("e", f"Scene {scene['id']}: {move['old']} not moved: {error}")
+                run["errors"] += 1
+                continue
+        folder = os.path.dirname(move["old"])
+        if folder != os.path.dirname(move["new"]):
+            gone |= moving_away(move, settings) if writer.dry else set()
+            left_behind.append(folder)
+    for folder in dict.fromkeys(left_behind):
         try:
-            apply_move(run["writer"], move, run["settings"], run["libraries"])
-            log("i", f"Scene {scene['id']}: {move['old']} → {move['new']}")
-            run["moved"] += 1
+            message = cleanup_folder(writer, folder, gone, settings, run["libraries"])
         except DryRunViolation:
             raise
-        except Exception as error:  # noqa: BLE001 - reported, the other files go on
-            log("e", f"Scene {scene['id']}: {move['old']} not moved: {error}")
+        except Exception as error:  # noqa: BLE001 - the move itself is done
+            log("e", f"Scene {scene['id']}: cleaning up {folder} failed: {error}")
             run["errors"] += 1
+            continue
+        if message:
+            log("i", f"Scene {scene['id']}: {message}")
 
 
 def all_scenes(stash):

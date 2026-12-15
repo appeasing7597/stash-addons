@@ -89,6 +89,12 @@ def video(path, color):
                     "-pix_fmt", "yuv420p", path], check=True)
 
 
+def picture(path, color):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{color:06x}:s=32x32",
+                    "-frames:v", "1", path], check=True)
+
+
 def touch(path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
@@ -130,13 +136,18 @@ def main():
         # The library: release folders as downloads leave them.
         video(f"{media}/Release.A/a.mp4", 0x110000)
         touch(f"{media}/Release.A/a.en.srt")
-        touch(f"{media}/Release.A/cover.jpg")
+        picture(f"{media}/Release.A/cover.jpg", 0x111111)
+        touch(f"{media}/Release.A/info.nfo")
         video(f"{media}/Release.B/b.mp4", 0x220000)
         video(f"{media}/Release.C/c.mp4", 0x330000)
         video(f"{media}/d1.mp4", 0x440000)
         video(f"{media}/d2.mp4", 0x550000)
         video(f"{media}/Multi/m1.mp4", 0x660000)
         video(f"{media}/Multi/m2.mp4", 0x770000)
+        video(f"{media}/Release.E/e.mp4", 0x880000)
+        touch(f"{media}/Release.E/notes.doc")
+        video(f"{media}/Release.F/f.mp4", 0x990000)
+        picture(f"{media}/Release.F/rated.jpg", 0x222222)
 
         process, stash = start_stash(os.path.abspath(binary), folder, free_port())
         version = stash("{ version { version } }")["version"]["version"]
@@ -145,7 +156,12 @@ def main():
         check("the library scans", stash.job(scan)["status"] == "FINISHED")
         scenes = stash("{ findScenes(filter: { per_page: -1 }) { scenes { id files { id path } } } }")["findScenes"]["scenes"]
         by_file = {os.path.relpath(s["files"][0]["path"], media): s for s in scenes}
-        check("one scene per video", len(scenes) == 7, sorted(by_file))
+        check("one scene per video", len(scenes) == 9, sorted(by_file))
+        images = stash("{ findImages(filter: { per_page: -1 }) { images { id visual_files { ... on ImageFile { path } } } } }")["findImages"]["images"]
+        image_ids = {os.path.relpath(i["visual_files"][0]["path"], media): i["id"] for i in images}
+        check("the scan turns the leftover pictures into Stash images", sorted(image_ids) == ["Release.A/cover.jpg", "Release.F/rated.jpg"], image_ids)
+        stash("mutation($input: ImageUpdateInput!) { imageUpdate(input: $input) { id } }",
+              {"input": {"id": image_ids["Release.F/rated.jpg"], "rating100": 60}})
 
         shutil.copytree(PLUGIN_SRC, os.path.join(folder, "plugins", "renamer"), ignore=shutil.ignore_patterns("__pycache__"))
         stash("mutation { reloadPlugins }")
@@ -161,6 +177,7 @@ def main():
         name = "Acme - 2024-05-06 - Jane Doe Mary Major - Hot Day"
         a, b, c = by_file["Release.A/a.mp4"]["id"], by_file["Release.B/b.mp4"]["id"], by_file["Release.C/c.mp4"]["id"]
         d1, d2, multi = by_file["d1.mp4"]["id"], by_file["d2.mp4"]["id"], by_file["Multi/m1.mp4"]["id"]
+        e, f = by_file["Release.E/e.mp4"]["id"], by_file["Release.F/f.mp4"]["id"]
         stash("mutation($input: SceneMergeInput!) { sceneMerge(input: $input) { id } }",
               {"input": {"source": [by_file["Multi/m2.mp4"]["id"]], "destination": multi}})
         stash.settings({"targetFolder": media})
@@ -169,6 +186,8 @@ def main():
         before = sorted(os.path.relpath(os.path.join(d, n), media) for d, _, files in os.walk(media) for n in files)
         update_scene(stash, a, title="Hot Day", **full)
         wait_for("the dry run log", lambda: any("[dry run] Scene " + a in m for m in stash.logs()))
+        check("dry run on save: the folder would go with its 2 leftovers",
+              any(f"Would remove folder {media}/Release.A with 2 leftover file(s)" in m for m in stash.logs()))
         check("dry run on save: logged, file stays", stash.scene(a)["files"][0]["path"] == f"{media}/Release.A/a.mp4"
               and os.path.exists(f"{media}/Release.A/a.mp4"))
         stash.task("Rename all scenes")
@@ -185,13 +204,17 @@ def main():
         check("on save: Stash's path is the new one", moved)
         check("on save: the file moved on disk", os.path.exists(f"{media}/{name}.mp4") and not os.path.exists(f"{media}/Release.A/a.mp4"))
         check("on save: the subtitle moved along", os.path.exists(f"{media}/{name}.en.srt"))
-        check("a folder with leftovers stays", os.path.exists(f"{media}/Release.A/cover.jpg"))
+        check("on save: the folder went with its leftovers", not os.path.exists(f"{media}/Release.A"))
+        left = stash("query($id: ID!) { findImage(id: $id) { id } }", {"id": image_ids["Release.A/cover.jpg"]})["findImage"]
+        check("on save: the leftover picture is gone from Stash too", left is None, left)
 
         # 3. The task renames the rest.
         update_scene(stash, b, title="Only Title")
         for scene_id in (d1, d2):
             update_scene(stash, scene_id, title="Twin", **full)
         update_scene(stash, multi, title="Two Files", **full)
+        update_scene(stash, e, title="Has Notes")
+        update_scene(stash, f, title="Has Rated Picture")
         time.sleep(1)  # the hooks above already rename; the task must leave the results alone
         job = stash.task("Rename all scenes")
         check("the rename task finishes", job["status"] == "FINISHED", job)
@@ -201,16 +224,20 @@ def main():
         twins = sorted(os.path.basename(stash.scene(s)["files"][0]["path"]) for s in (d1, d2))
         twin = "Acme - 2024-05-06 - Jane Doe Mary Major - Twin"
         check("a taken name gets _1", twins == [f"{twin}.mp4", f"{twin}_1.mp4"], twins)
-        files = [os.path.basename(f["path"]) for f in stash.scene(multi)["files"]]
+        files = [os.path.basename(x["path"]) for x in stash.scene(multi)["files"]]
         two = "Acme - 2024-05-06 - Jane Doe Mary Major - Two Files"
         check("the second file of a scene gets _1", sorted(files) == [f"{two}.mp4", f"{two}_1.mp4"], files)
+        check("a folder with another kind of file stays", stash.scene(e)["files"][0]["path"] == f"{media}/Has Notes.mp4"
+              and os.path.exists(f"{media}/Release.E/notes.doc") and any("notes.doc is not a leftover" in m for m in stash.logs()))
+        check("a folder with a picture someone rated stays", os.path.exists(f"{media}/Release.F/rated.jpg")
+              and any("has been worked on" in m for m in stash.logs()))
 
         # 4. Disk and database agree: a rescan finds every file where Stash has it.
         paths = [f["path"] for s in stash("{ findScenes(filter: { per_page: -1 }) { scenes { files { path } } } }")["findScenes"]["scenes"] for f in s["files"]]
         check("every path in Stash exists on disk", all(os.path.exists(p) for p in paths), [p for p in paths if not os.path.exists(p)])
         stash.job(stash("mutation($input: ScanMetadataInput!) { metadataScan(input: $input) }", {"input": {"paths": [media]}})["metadataScan"])
         count = stash("{ findScenes { count } }")["findScenes"]["count"]
-        check("a rescan creates no new scenes", count == 6, count)
+        check("a rescan creates no new scenes", count == 8, count)
         errors = [m for m in stash.logs() if ("ERRO" in m or "[Plugin / Renamer]" in m and "WARN" in m)
                   and "Apply changes" not in m and "Scene " + c not in m and "empty" not in m]
         check("no other plugin errors or warnings in the log", errors == [], errors)

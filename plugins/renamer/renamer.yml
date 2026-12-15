@@ -29,6 +29,14 @@ settings:
     displayName: Filename template
     description: "Default $studio - $date - $performer - $title. Fields: $title $studio $parent_studio $studio_family $studio_code $date $year $performer $height $resolution $video_codec $audio_codec $rating. Fields in {braces} are optional, the whole group is left out when one is empty. An empty field outside braces means the fallback template is used."
     type: STRING
+  leftoverLimit:
+    displayName: Leftover files limit
+    description: A folder a scene was moved out of is removed when at most this many files are left in it and all of them match the leftover patterns. Default 10, 0 removes only empty folders.
+    type: NUMBER
+  leftoverPatterns:
+    displayName: Leftover patterns
+    description: "Files that may go with such a folder, comma separated. Default *.jpg,*.jpeg,*.png,*.webp,*.gif,*.nfo,*.txt,*.sfv,*.md5,*.url. The folder stays when Stash has a scene or gallery in it, or an image someone has worked on (title, rating, tags, performers, gallery, organized, O count). Images Stash made from leftovers are deleted through Stash."
+    type: STRING
   onlyOrganized:
     displayName: Only organized scenes
     description: Leave scenes alone until they're marked as organized.
@@ -43,7 +51,7 @@ settings:
     type: STRING
   targetFolder:
     displayName: Target folder
-    description: Move files into this folder, which must be inside a Stash library. Empty keeps each file in its folder. A folder left empty by a move is removed.
+    description: Move files into this folder, which must be inside a Stash library. Empty keeps each file in its folder.
     type: STRING
 
 hooks:
