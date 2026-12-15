@@ -1,0 +1,63 @@
+name: Renamer
+description: Renames and moves scene files from a template when you save a scene. Files are moved through Stash, so disk and database always match. Nothing changes until you turn on "Apply changes".
+version: 0.1.0
+url: https://github.com/appeasing7597/stash-addons
+exec:
+  - python
+  - "{pluginDir}/renamer.py"
+interface: raw
+
+# Stash lists settings sorted by key.
+settings:
+  applyChanges:
+    displayName: Apply changes
+    description: Off (the default) is a dry run. The plugin only logs what it would rename and changes nothing.
+    type: BOOLEAN
+  associatedExtensions:
+    displayName: Move these files along
+    description: Files next to the video with the same name and one of these extensions move with it, including language variants like name.en.srt. Comma separated, default srt,vtt,funscript.
+    type: STRING
+  disableOnSave:
+    displayName: Don't rename when a scene is saved
+    description: Only the tasks rename then.
+    type: BOOLEAN
+  fallbackTemplate:
+    displayName: Fallback template
+    description: Used when a field of the filename template is empty. Default $title. A single - turns it off, so such scenes are skipped.
+    type: STRING
+  filenameTemplate:
+    displayName: Filename template
+    description: "Default $studio - $date - $performer - $title. Fields: $title $studio $parent_studio $studio_family $studio_code $date $year $performer $height $resolution $video_codec $audio_codec $rating. Fields in {braces} are optional, the whole group is left out when one is empty. An empty field outside braces means the fallback template is used."
+    type: STRING
+  onlyOrganized:
+    displayName: Only organized scenes
+    description: Leave scenes alone until they're marked as organized.
+    type: BOOLEAN
+  performerLimit:
+    displayName: Performer limit
+    description: With more performers than this, $performer counts as empty. Default 3, 0 for no limit.
+    type: NUMBER
+  removeCharacters:
+    displayName: Remove characters
+    description: Characters taken out of file names, in addition to \ / " * ? < > | and colons. Default ",#".
+    type: STRING
+  targetFolder:
+    displayName: Target folder
+    description: Move files into this folder, which must be inside a Stash library. Empty keeps each file in its folder. A folder left empty by a move is removed.
+    type: STRING
+
+hooks:
+  - name: Rename on save
+    description: Renames the files of a scene after it's saved.
+    triggeredBy:
+      - Scene.Update.Post
+
+tasks:
+  - name: Preview renames
+    description: Logs what "Rename all scenes" would change. Never changes anything.
+    defaultArgs:
+      mode: preview
+  - name: Rename all scenes
+    description: Renames and moves the files of every scene. Needs "Apply changes" on.
+    defaultArgs:
+      mode: rename

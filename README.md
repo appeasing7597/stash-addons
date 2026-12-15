@@ -1,0 +1,36 @@
+# stash-addons
+
+Small plugins for [Stash](https://github.com/stashapp/stash).
+
+## Renamer
+
+Renames and moves scene files from a template when you save a scene.
+
+- Files are moved only through Stash's `moveFiles` mutation, so disk and
+  database change together or not at all.
+- **Dry run by default.** Until *Apply changes* is on in the plugin settings,
+  the plugin only logs what it would rename.
+- Default template `$studio - $date - $performer - $title`. When a field is
+  empty, the fallback template (`$title`) is used; when that is empty too,
+  the file is left alone. Fields in `{braces}` are optional.
+- *Target folder* moves files there (it must be inside a Stash library); a
+  folder left empty by a move is removed.
+- Subtitles and funscripts with the same name move along.
+
+Tasks: **Preview renames** (never writes) and **Rename all scenes**.
+
+Fields: `$title $studio $parent_studio $studio_family $studio_code $date $year
+$performer $height $resolution $video_codec $audio_codec $rating`.
+
+## Development
+
+Standard library only, Python 3.
+
+```sh
+python3 -m unittest                                   # unit tests
+STASH_BIN=/path/to/stash-linux python3 tests/e2e/run.py   # against a real Stash, needs ffmpeg
+```
+
+## License
+
+AGPL-3.0-only, see [LICENSE](LICENSE).
