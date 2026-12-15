@@ -2,6 +2,19 @@
 
 Small plugins for [Stash](https://github.com/stashapp/stash).
 
+## Installation
+
+In Stash, open *Settings → Plugins → Available Plugins → Add Source* and
+add this URL:
+
+```
+https://raw.githubusercontent.com/appeasing7597/stash-addons/main/index.yml
+```
+
+The plugins then appear in the list and can be installed and updated from
+there. Each release is also on the
+[releases page](https://github.com/appeasing7597/stash-addons/releases).
+
 ## Renamer
 
 Renames and moves scene files from a template when you save a scene.
