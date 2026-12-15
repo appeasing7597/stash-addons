@@ -302,7 +302,9 @@ def main():
         count = stash("{ findScenes { count } }")["findScenes"]["count"]
         check("a rescan creates no new scenes", count == 9, count)
         errors = [m for m in stash.logs() if ("ERRO" in m or "[Plugin / Renamer]" in m and "WARN" in m)
-                  and "Apply changes" not in m and "empty" not in m]
+                  and "Apply changes" not in m and "empty" not in m
+                  # Stash's desktop notification after a scan, on hosts without notify-send
+                  and "Error sending notification" not in m]
         check("no other plugin errors or warnings in the log", errors == [], errors)
     finally:
         if process:
