@@ -21,6 +21,12 @@ Renames and moves scene files from a template when you save a scene.
   made from leftovers during a scan are deleted through Stash.
 - Subtitles and funscripts with the same name move along.
 
+- An outer folder (a pack of releases) goes too once only leftovers are
+  left in it.
+- *Move incomplete scenes too*: files whose templates can't be filled move to
+  the target folder anyway, keeping their name. *Rename all scenes* then
+  empties every release folder.
+
 Tasks: **Preview renames** (never writes) and **Rename all scenes**.
 
 Fields: `$title $studio $parent_studio $studio_family $studio_code $date $year

@@ -68,10 +68,10 @@ class FakeStash:
             data = variables["input"]
             self.destroyed.extend(data["ids"])
             assert data["delete_file"] is True
-            for image in self.images:
-                if image["id"] in data["ids"]:
-                    for f in image["visual_files"]:
-                        os.remove(f["path"])
+            for image in [i for i in self.images if i["id"] in data["ids"]]:
+                for f in image["visual_files"]:
+                    os.remove(f["path"])
+                self.images.remove(image)
             return {"imagesDestroy": True}
         if "configuration" in query:
             return {"configuration": {"general": {"stashes": [{"path": self.library}]},
@@ -225,6 +225,18 @@ class PlanTest(unittest.TestCase):
         first = renamer.plan_scene(scene("1", [video(os.path.join(self.lib, "a", "x.mp4"))]), settings, [self.lib], claimed)[0]
         second = renamer.plan_scene(scene("2", [video(os.path.join(self.lib, "b", "x.mp4"), "11")]), settings, [self.lib], claimed)[0]
         self.assertNotEqual(first[0]["new"], second[0]["new"])
+
+    def test_move_incomplete_keeps_the_name(self):
+        old = os.path.join(self.lib, "Release", "raw-name.mp4")
+        touch(old)
+        incomplete = scene(title="", files=[video(old)])
+        self.assertEqual(self.plan(incomplete, targetFolder=self.lib)[0], [])
+        moves, notes = self.plan(incomplete, targetFolder=self.lib, moveIncomplete=True)
+        self.assertEqual(moves[0]["new"], os.path.join(self.lib, "raw-name.mp4"))
+        self.assertIn("moved with its name", notes[0][1])
+        self.assertEqual(self.plan(incomplete, moveIncomplete=True)[0], [], "no target folder, nothing to do")
+        touch(os.path.join(self.lib, "raw-name.mp4"))
+        self.assertTrue(self.plan(incomplete, targetFolder=self.lib, moveIncomplete=True)[0][0]["new"].endswith("raw-name_1.mp4"))
 
     def test_skips(self):
         old = os.path.join(self.lib, "a.mp4")
@@ -431,6 +443,26 @@ class CleanupTest(unittest.TestCase):
         _, _, log = self.run_hook(galleries=[{"id": "3", "folder": {"path": self.release}, "files": []}])
         self.assertIn("gallery 3", log)
         self.assertTrue(os.path.exists(self.cover))
+
+    def test_outer_folder_goes_too_when_it_is_done(self):
+        nested = os.path.join(self.lib, "Pack", "Release")
+        os.makedirs(os.path.dirname(nested))
+        os.rename(self.release, nested)
+        self.old, self.cover = os.path.join(nested, "abc.mp4"), os.path.join(nested, "cover.jpg")
+        touch(os.path.join(self.lib, "Pack", "pack.nfo"))
+        _, _, log = self.run_hook()
+        self.assertFalse(os.path.exists(os.path.join(self.lib, "Pack")))
+        self.assertIn("; removed folder " + os.path.join(self.lib, "Pack") + " with 1 leftover file(s)", log)
+
+    def test_outer_folder_with_other_releases_stays(self):
+        nested = os.path.join(self.lib, "Pack", "Release")
+        os.makedirs(os.path.dirname(nested))
+        os.rename(self.release, nested)
+        self.old, self.cover = os.path.join(nested, "abc.mp4"), os.path.join(nested, "cover.jpg")
+        touch(os.path.join(self.lib, "Pack", "Other", "other.mkv"))
+        self.run_hook()
+        self.assertFalse(os.path.exists(nested))
+        self.assertTrue(os.path.exists(os.path.join(self.lib, "Pack", "Other", "other.mkv")))
 
     def test_target_inside_the_folder_keeps_it(self):
         _, _, log = self.run_hook(targetFolder=os.path.join(self.release, "Sorted"))

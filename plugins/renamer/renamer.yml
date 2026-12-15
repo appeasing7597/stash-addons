@@ -37,6 +37,10 @@ settings:
     displayName: Leftover patterns
     description: "Files that may go with such a folder, comma separated. Default *.jpg,*.jpeg,*.png,*.webp,*.gif,*.nfo,*.txt,*.sfv,*.md5,*.url. The folder stays when Stash has a scene or gallery in it, or an image someone has worked on (title, rating, tags, performers, gallery, organized, O count). Images Stash made from leftovers are deleted through Stash."
     type: STRING
+  moveIncomplete:
+    displayName: Move incomplete scenes too
+    description: With a target folder set, files whose templates can't be filled are moved there anyway, keeping their name. "Rename all scenes" then empties every folder.
+    type: BOOLEAN
   onlyOrganized:
     displayName: Only organized scenes
     description: Leave scenes alone until they're marked as organized.

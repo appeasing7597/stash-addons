@@ -148,6 +148,8 @@ def main():
         touch(f"{media}/Release.E/notes.doc")
         video(f"{media}/Release.F/f.mp4", 0x990000)
         picture(f"{media}/Release.F/rated.jpg", 0x222222)
+        video(f"{media}/Pack/Release.G/g.mp4", 0xaa0000)
+        touch(f"{media}/Pack/pack.nfo")
 
         process, stash = start_stash(os.path.abspath(binary), folder, free_port())
         version = stash("{ version { version } }")["version"]["version"]
@@ -156,7 +158,7 @@ def main():
         check("the library scans", stash.job(scan)["status"] == "FINISHED")
         scenes = stash("{ findScenes(filter: { per_page: -1 }) { scenes { id files { id path } } } }")["findScenes"]["scenes"]
         by_file = {os.path.relpath(s["files"][0]["path"], media): s for s in scenes}
-        check("one scene per video", len(scenes) == 9, sorted(by_file))
+        check("one scene per video", len(scenes) == 10, sorted(by_file))
         images = stash("{ findImages(filter: { per_page: -1 }) { images { id visual_files { ... on ImageFile { path } } } } }")["findImages"]["images"]
         image_ids = {os.path.relpath(i["visual_files"][0]["path"], media): i["id"] for i in images}
         check("the scan turns the leftover pictures into Stash images", sorted(image_ids) == ["Release.A/cover.jpg", "Release.F/rated.jpg"], image_ids)
@@ -177,7 +179,7 @@ def main():
         name = "Acme - 2024-05-06 - Jane Doe Mary Major - Hot Day"
         a, b, c = by_file["Release.A/a.mp4"]["id"], by_file["Release.B/b.mp4"]["id"], by_file["Release.C/c.mp4"]["id"]
         d1, d2, multi = by_file["d1.mp4"]["id"], by_file["d2.mp4"]["id"], by_file["Multi/m1.mp4"]["id"]
-        e, f = by_file["Release.E/e.mp4"]["id"], by_file["Release.F/f.mp4"]["id"]
+        e, f, g = by_file["Release.E/e.mp4"]["id"], by_file["Release.F/f.mp4"]["id"], by_file["Pack/Release.G/g.mp4"]["id"]
         stash("mutation($input: SceneMergeInput!) { sceneMerge(input: $input) { id } }",
               {"input": {"source": [by_file["Multi/m2.mp4"]["id"]], "destination": multi}})
         stash.settings({"targetFolder": media})
@@ -215,6 +217,7 @@ def main():
         update_scene(stash, multi, title="Two Files", **full)
         update_scene(stash, e, title="Has Notes")
         update_scene(stash, f, title="Has Rated Picture")
+        update_scene(stash, g, title="Nested")
         time.sleep(1)  # the hooks above already rename; the task must leave the results alone
         job = stash.task("Rename all scenes")
         check("the rename task finishes", job["status"] == "FINISHED", job)
@@ -229,17 +232,25 @@ def main():
         check("the second file of a scene gets _1", sorted(files) == [f"{two}.mp4", f"{two}_1.mp4"], files)
         check("a folder with another kind of file stays", stash.scene(e)["files"][0]["path"] == f"{media}/Has Notes.mp4"
               and os.path.exists(f"{media}/Release.E/notes.doc") and any("notes.doc is not a leftover" in m for m in stash.logs()))
+        check("an outer folder holding only leftovers goes too", stash.scene(g)["files"][0]["path"] == f"{media}/Nested.mp4"
+              and not os.path.exists(f"{media}/Pack"))
         check("a folder with a picture someone rated stays", os.path.exists(f"{media}/Release.F/rated.jpg")
               and any("has been worked on" in m for m in stash.logs()))
 
-        # 4. Disk and database agree: a rescan finds every file where Stash has it.
+        # 4. Move incomplete scenes too: every folder empties.
+        stash.settings({"targetFolder": media, "applyChanges": True, "moveIncomplete": True})
+        check("with moveIncomplete, the task finishes", stash.task("Rename all scenes")["status"] == "FINISHED")
+        check("a scene without title moves with its name", stash.scene(c)["files"][0]["path"] == f"{media}/c.mp4"
+              and not os.path.exists(f"{media}/Release.C"))
+
+        # 5. Disk and database agree: a rescan finds every file where Stash has it.
         paths = [f["path"] for s in stash("{ findScenes(filter: { per_page: -1 }) { scenes { files { path } } } }")["findScenes"]["scenes"] for f in s["files"]]
         check("every path in Stash exists on disk", all(os.path.exists(p) for p in paths), [p for p in paths if not os.path.exists(p)])
         stash.job(stash("mutation($input: ScanMetadataInput!) { metadataScan(input: $input) }", {"input": {"paths": [media]}})["metadataScan"])
         count = stash("{ findScenes { count } }")["findScenes"]["count"]
-        check("a rescan creates no new scenes", count == 8, count)
+        check("a rescan creates no new scenes", count == 9, count)
         errors = [m for m in stash.logs() if ("ERRO" in m or "[Plugin / Renamer]" in m and "WARN" in m)
-                  and "Apply changes" not in m and "Scene " + c not in m and "empty" not in m]
+                  and "Apply changes" not in m and "empty" not in m]
         check("no other plugin errors or warnings in the log", errors == [], errors)
     finally:
         if process:

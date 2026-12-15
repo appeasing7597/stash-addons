@@ -186,6 +186,7 @@ def read_settings(raw):
         "apply": raw.get("applyChanges") is True,
         "on_save": raw.get("disableOnSave") is not True,
         "only_organized": raw.get("onlyOrganized") is True,
+        "move_incomplete": raw.get("moveIncomplete") is True,
         "template": text("filenameTemplate"),
         "fallback": "" if text("fallbackTemplate") == NO_FALLBACK else text("fallbackTemplate"),
         "target": os.path.normpath(target) if target else "",
@@ -342,17 +343,23 @@ def plan_scene(scene, settings, libraries, claimed):
             notes.append(("w", f"{old}: {folder} is not inside a Stash library"))
             continue
         stem, why_not, remark = choose_stem(scene_fields(scene, video, settings), settings)
-        if stem is None:
-            notes.append(("w", f"{old}: not renamed, {why_not}"))
-            continue
+        if stem == "":
+            why_not = "the template gives an empty name"
+        first = min(index, len(SUFFIXES) - 1)
         if not stem:
-            notes.append(("w", f"{old}: not renamed, the template gives an empty name"))
-            continue
+            if not (settings["move_incomplete"] and settings["target"]):
+                notes.append(("w", f"{old}: not renamed, {why_not}"))
+                continue
+            stem, first = split_extension(video["basename"])[0], 0
+            if not stem or os.path.dirname(old) == folder:
+                notes.append(("w", f"{old}: not renamed, {why_not}"))
+                continue
+            remark = f"{why_not}, moved with its name"
         if remark:
             notes.append(("i", f"{old}: {remark}"))
         ext = split_extension(video["basename"])[1]
         target = None
-        for suffix in SUFFIXES[min(index, len(SUFFIXES) - 1):]:
+        for suffix in SUFFIXES[first:]:
             candidate = os.path.join(folder, fit(stem, suffix, ext))
             if candidate == old:
                 break
@@ -484,7 +491,14 @@ def cleanup_folder(writer, folder, gone, settings, libraries):
                 raise RuntimeError(f"{path} appeared while cleaning up, stopped")
             writer.remove(path)
         writer.rmdir(parent)
-    return f"Removed folder {folder}" + (f" with {left} leftover file(s)" if left else "")
+    message = f"Removed folder {folder}" + (f" with {left} leftover file(s)" if left else "")
+    # A release folder inside another one: the outer one may be done now too.
+    above = os.path.dirname(os.path.normpath(folder))
+    if above != folder and within(above, libraries) and above not in libraries:
+        more = cleanup_folder(writer, above, set(), settings, libraries)
+        if more and more.startswith("Removed"):
+            message += f"; {more[0].lower()}{more[1:]}"
+    return message
 
 
 # --- Runs -------------------------------------------------------------------
